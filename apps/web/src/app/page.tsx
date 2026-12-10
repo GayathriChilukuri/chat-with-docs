@@ -1,69 +1,81 @@
-import Image from "next/image";
+"use client";
+import { useCallback, useEffect, useState } from "react";
+import { api, type ConvSummary, type Doc } from "@/lib/api";
+import { AuthForm } from "@/components/AuthForm";
+import { Documents } from "@/components/Documents";
+import { Chat } from "@/components/Chat";
 
 export default function Home() {
+  const [user, setUser] = useState<{ email: string } | null | undefined>(undefined);
+  const [docs, setDocs] = useState<Doc[]>([]);
+  const [convs, setConvs] = useState<ConvSummary[]>([]);
+  const [conv, setConv] = useState<number | null>(null);
+  const [generative, setGenerative] = useState(true);
+
+  const loadDocs = useCallback(() => api<{ documents: Doc[] }>("/documents").then((r) => setDocs(r.documents)).catch(() => {}), []);
+  const loadConvs = useCallback(() => api<{ conversations: ConvSummary[] }>("/conversations").then((r) => setConvs(r.conversations)).catch(() => {}), []);
+
+  useEffect(() => {
+    api<{ user: { email: string } | null }>("/auth/me").then((r) => setUser(r.user)).catch(() => setUser(null));
+    api<{ generative: boolean }>("/health").then((r) => setGenerative(r.generative)).catch(() => {});
+  }, []);
+  useEffect(() => {
+    if (user) { void loadDocs(); void loadConvs(); }
+  }, [user, loadDocs, loadConvs]);
+
+  async function signOut() {
+    await api("/auth/logout", { method: "POST" });
+    setUser(null); setDocs([]); setConvs([]); setConv(null);
+  }
+  async function deleteAccount() {
+    if (!confirm("Permanently delete your account, all documents and all chats? This can't be undone.")) return;
+    await api("/account", { method: "DELETE" });
+    setUser(null); setDocs([]); setConvs([]); setConv(null);
+  }
+  async function deleteConv(id: number) {
+    if (!confirm("Delete this chat?")) return;
+    await api(`/conversations/${id}`, { method: "DELETE" });
+    if (conv === id) setConv(null);
+    void loadConvs();
+  }
+
+  if (user === undefined) return <div className="p-8 text-sm text-stone-500">Loading…</div>;
+  if (!user) return <AuthForm onDone={(email) => setUser({ email })} />;
+
+  const refreshAll = () => { void loadDocs(); void loadConvs(); };
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
+    <div className="flex h-full flex-col">
+      <header className="flex items-center justify-between border-b border-stone-200 bg-white px-5 py-3">
+        <h1 className="text-sm font-semibold">Chat with your documents</h1>
+        <div className="flex items-center gap-4 text-xs text-stone-600">
+          <span>{user.email}</span>
+          <button onClick={signOut} className="underline">Sign out</button>
+          <button onClick={deleteAccount} className="text-red-700 underline">Delete account</button>
         </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
-      </main>
+      </header>
+      <div className="flex min-h-0 flex-1">
+        <aside className="hidden w-80 shrink-0 border-r border-stone-200 bg-stone-50 md:block"><Documents docs={docs} reload={refreshAll} /></aside>
+        <aside className="hidden w-56 shrink-0 flex-col border-r border-stone-200 bg-white lg:flex">
+          <div className="p-3"><button onClick={() => setConv(null)} className="w-full rounded-lg border border-stone-300 py-2 text-sm hover:border-stone-900">+ New chat</button></div>
+          <ul className="flex-1 overflow-y-auto px-2 pb-3">
+            {convs.map((c) => (
+              <li key={c.id} className={`group flex items-center rounded-md px-2 py-1.5 text-sm ${conv === c.id ? "bg-stone-100 font-medium" : "hover:bg-stone-50"}`}>
+                <button className="flex-1 truncate text-left" onClick={() => setConv(c.id)}>{c.title}</button>
+                <button aria-label="Delete chat" className="ml-1 hidden text-stone-400 hover:text-red-700 group-hover:block" onClick={() => deleteConv(c.id)}>×</button>
+              </li>
+            ))}
+          </ul>
+        </aside>
+        <main className="min-w-0 flex-1">
+          <Chat conversationId={conv} hasDocs={docs.some((d) => d.status === "ready")} generative={generative} onCreated={(id) => { setConv(id); void loadConvs(); }} onAnswered={() => void loadConvs()} />
+        </main>
+      </div>
+      {/* Small screens: documents as a collapsible strip */}
+      <details className="border-t border-stone-200 bg-stone-50 md:hidden">
+        <summary className="px-4 py-2 text-sm">Documents ({docs.length})</summary>
+        <div className="max-h-72 overflow-y-auto"><Documents docs={docs} reload={refreshAll} /></div>
+      </details>
     </div>
   );
 }

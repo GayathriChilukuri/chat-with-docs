@@ -1,5 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type { Config } from "./config.js";
+import { STOP } from "./retrieve.js";
 
 export interface PromptSource {
   id: string; // S1, S2 ...
@@ -96,7 +97,7 @@ export function anthropicLlm(config: Config): Llm {
  * It exists so the whole pipeline (upload, retrieval, citations, delete) can be tried without a key.
  */
 export function extractiveLlm(): Llm {
-  const words = (s: string) => (s.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => w.length > 2);
+  const words = (s: string) => (s.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => w.length > 2 && !STOP.has(w));
   return {
     name: "extractive (no ANTHROPIC_API_KEY)",
     generative: false,

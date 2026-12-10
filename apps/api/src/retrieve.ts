@@ -13,7 +13,7 @@ export interface Hit {
   score: number;
 }
 
-const STOP = new Set("a an and are as at be by can do does for from has have how i if in is it its me my of on or that the this to was we what when where which who why will with you your about into than then there their they them these those not no any all".split(" "));
+export const STOP = new Set("a an and are as at be by can do does for from has have how i if in is it its me my of on or that the this to was we what when where which who why will with you your about into than then there their they them these those not no any all".split(" "));
 
 export function ftsQuery(q: string): string | null {
   const toks = (q.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((t) => t.length > 1 && !STOP.has(t));
