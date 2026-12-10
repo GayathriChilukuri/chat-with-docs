@@ -18,6 +18,7 @@ Open http://localhost:3000. The first start downloads a ~35 MB embedding model o
 
 - **No API key?** It still runs, in an *extractive* mode that returns the best-matching passage verbatim (clearly flagged in the UI). That lets you try upload, search, citations, versions and delete without a key, but it is not the real product.
 - Sample files to try are in [`samples/`](samples) (regenerate with `npm run samples`): two versions of a leave policy with a table, a multi-page price table, and a text file with a hostile "ignore previous instructions" paragraph.
+- `npm run eval` runs 11 questions through the real Claude pipeline over the samples (table lookups, version values, refusals, the injection file) and exits non-zero on any failure. Needs `ANTHROPIC_API_KEY`; I could not run it myself.
 - `npm test` runs the 12 API tests (no network, no key needed). `npm run typecheck` checks both apps.
 
 ## How it works

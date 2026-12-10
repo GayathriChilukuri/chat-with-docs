@@ -7,7 +7,8 @@
     "start": "tsx --env-file-if-exists=../../.env src/index.ts",
     "test": "tsx --test test/*.test.ts",
     "typecheck": "tsc --noEmit",
-    "samples": "tsx scripts/make-samples.ts"
+    "samples": "tsx scripts/make-samples.ts",
+    "eval": "tsx --env-file-if-exists=../../.env scripts/eval.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "latest",

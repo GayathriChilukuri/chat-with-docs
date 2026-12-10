@@ -2,13 +2,20 @@
   "name": "chat-with-docs",
   "private": true,
   "version": "0.1.0",
-  "workspaces": ["apps/*"],
+  "workspaces": [
+    "apps/*"
+  ],
   "scripts": {
     "dev": "concurrently -n api,web -c blue,green \"npm run dev -w apps/api\" \"npm run dev -w apps/web\"",
     "test": "npm test -w apps/api",
     "typecheck": "npm run typecheck -w apps/api && npm run typecheck -w apps/web",
-    "samples": "npm run samples -w apps/api"
+    "samples": "npm run samples -w apps/api",
+    "eval": "npm run eval -w apps/api"
   },
-  "devDependencies": { "concurrently": "^9.1.0" },
-  "engines": { "node": ">=22.5" }
+  "devDependencies": {
+    "concurrently": "^9.1.0"
+  },
+  "engines": {
+    "node": ">=22.5"
+  }
 }
