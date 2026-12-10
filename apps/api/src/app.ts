@@ -40,8 +40,9 @@ export function createApp(deps: Deps) {
   });
 
   const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: config.maxUploadBytes, files: 1 } });
-  const loginLimit = rateLimiter(10, 15 * 60_000);
-  const askLimit = rateLimiter(30, 10 * 60_000);
+  const limiter = (max: number, ms: number) => (config.rateLimits ? rateLimiter(max, ms) : () => true);
+  const loginLimit = limiter(10, 15 * 60_000);
+  const askLimit = limiter(30, 10 * 60_000);
 
   app.get("/api/health", (_req, res) => {
     res.json({ ok: true, llm: deps.llm.name, generative: deps.llm.generative });

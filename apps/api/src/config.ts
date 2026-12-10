@@ -11,6 +11,7 @@ export interface Config {
   maxPages: number;
   maxDocsPerUser: number;
   maxQuestionChars: number;
+  rateLimits: boolean;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -28,5 +29,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     maxPages: Number(env.MAX_PAGES ?? 400),
     maxDocsPerUser: Number(env.MAX_DOCS_PER_USER ?? 100),
     maxQuestionChars: 2000,
+    rateLimits: env.RATE_LIMIT !== "off",
   };
 }
