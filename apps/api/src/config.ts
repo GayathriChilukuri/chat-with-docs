@@ -9,7 +9,7 @@ export interface Config {
   geminiModel: string;
   anthropicKey: string | null;
   model: string;
-  embeddings: "local" | "fake";
+  embeddings: "local" | "gemini" | "fake";
   maxUploadBytes: number;
   maxPages: number;
   maxDocsPerUser: number;
@@ -32,7 +32,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     geminiModel: env.GEMINI_MODEL ?? "gemini-2.5-flash",
     anthropicKey: env.ANTHROPIC_API_KEY?.trim() || null,
     model: env.ANTHROPIC_MODEL ?? "claude-sonnet-5-5",
-    embeddings: env.EMBEDDINGS === "fake" ? "fake" : "local",
+    embeddings: env.EMBEDDINGS === "fake" ? "fake" : env.EMBEDDINGS === "gemini" ? "gemini" : "local",
     maxUploadBytes: Number(env.MAX_UPLOAD_MB ?? 25) * 1024 * 1024,
     maxPages: Number(env.MAX_PAGES ?? 400),
     maxDocsPerUser: Number(env.MAX_DOCS_PER_USER ?? 100),

@@ -29,6 +29,42 @@ async function localEmbedder(dataDir: string): Promise<Embedder> {
   };
 }
 
+/**
+ * Gemini embedding API. For small hosts: no 1 GB model in memory. Trade-off: every chunk of every
+ * document is sent to Google at upload time, not just the passages used for an answer.
+ */
+function geminiEmbedder(apiKey: string): Embedder {
+  const model = "gemini-embedding-001";
+  const dim = 768;
+  const call = async (texts: string[], taskType: string) => {
+    const out: Float32Array[] = [];
+    for (let i = 0; i < texts.length; i += 100) {
+      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:batchEmbedContents`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-goog-api-key": apiKey },
+        body: JSON.stringify({
+          requests: texts.slice(i, i + 100).map((t) => ({ model: `models/${model}`, content: { parts: [{ text: t.slice(0, 8000) }] }, taskType, outputDimensionality: dim })),
+        }),
+        signal: AbortSignal.timeout(60_000),
+      });
+      if (!res.ok) throw new Error(`Gemini embeddings ${res.status}: ${(await res.text()).slice(0, 200)}`);
+      const data = (await res.json()) as { embeddings: { values: number[] }[] };
+      for (const e of data.embeddings) {
+        // Truncated dimensions are not unit length; normalise so dot product = cosine.
+        const v = Float32Array.from(e.values);
+        const n = Math.hypot(...v) || 1;
+        out.push(v.map((x) => x / n));
+      }
+    }
+    return out;
+  };
+  return {
+    name: `${model} (gemini)`,
+    embedDocs: (t) => call(t, "RETRIEVAL_DOCUMENT"),
+    embedQuery: async (q) => (await call([q], "RETRIEVAL_QUERY"))[0]!,
+  };
+}
+
 /** Deterministic hashed bag-of-words. Used by tests and as an emergency fallback; not semantic. */
 export function fakeEmbedder(): Embedder {
   const DIM = 256;
@@ -51,6 +87,11 @@ export function lazyEmbedder(config: Config): () => Promise<Embedder | null> {
   return () =>
     (p ??= (async () => {
       if (config.embeddings === "fake") return fakeEmbedder();
+      if (config.embeddings === "gemini") {
+        if (config.geminiKey) return geminiEmbedder(config.geminiKey);
+        console.error("[embeddings] EMBEDDINGS=gemini but no GEMINI_API_KEY; using keyword search only");
+        return null;
+      }
       try {
         return await localEmbedder(config.dataDir);
       } catch (e) {
