@@ -42,7 +42,8 @@ create table if not exists chunks (
   loc text not null,
   kind text not null,                             -- text | table
   text text not null,
-  embedding blob
+  embedding blob,
+  embed_model text                               -- vectors from different models are not comparable
 );
 create index if not exists chunks_user on chunks(user_id);
 create index if not exists chunks_doc on chunks(document_id);
@@ -82,6 +83,9 @@ export function openDb(path: string): Db {
   // Deleted content is overwritten with zeros instead of lingering in free pages.
   db.exec("PRAGMA secure_delete = ON");
   db.exec(SCHEMA);
+  // Migration for databases created before embed_model existed.
+  const cols = db.prepare("PRAGMA table_info(chunks)").all() as { name: string }[];
+  if (!cols.some((c) => c.name === "embed_model")) db.exec("ALTER TABLE chunks ADD COLUMN embed_model text");
   try {
     db.exec("INSERT INTO chunks_fts(chunks_fts, rank) VALUES('secure-delete', 1)");
   } catch {

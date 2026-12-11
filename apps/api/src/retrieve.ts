@@ -39,7 +39,7 @@ export async function search(db: Db, embedder: Embedder | null, userId: number, 
 
   if (embedder) {
     const qv = await embedder.embedQuery(query);
-    const rows = db.prepare("SELECT id, embedding FROM chunks WHERE user_id = ? AND embedding IS NOT NULL").all(userId) as { id: number; embedding: Uint8Array }[];
+    const rows = db.prepare("SELECT id, embedding FROM chunks WHERE user_id = ? AND embedding IS NOT NULL AND embed_model = ?").all(userId, embedder.name) as { id: number; embedding: Uint8Array }[];
     const scored = rows.map((r) => ({ id: r.id, s: dot(qv, fromBlob(r.embedding)) })).sort((a, b) => b.s - a.s).slice(0, pool);
     scored.forEach((r, i) => ranks.set(r.id, (ranks.get(r.id) ?? 0) + 1 / (60 + i)));
   }

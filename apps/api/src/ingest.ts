@@ -68,10 +68,10 @@ export class IngestQueue {
       if (!alive()) return; // deleted while processing
       tx(db, () => {
         const doc = db.prepare("SELECT replaces_id FROM documents WHERE id = ? AND user_id = ?").get(docId, userId) as { replaces_id: number | null };
-        const insChunk = db.prepare("INSERT INTO chunks (user_id, document_id, idx, page, loc, kind, text, embedding) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
+        const insChunk = db.prepare("INSERT INTO chunks (user_id, document_id, idx, page, loc, kind, text, embedding, embed_model) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)");
         const insFts = db.prepare("INSERT INTO chunks_fts (text, chunk_id, user_id) VALUES (?, ?, ?)");
         drafts.forEach((d, i) => {
-          const r = insChunk.run(userId, docId, i, d.page, d.loc, d.kind, d.text, vectors ? toBlob(vectors[i]!) : null);
+          const r = insChunk.run(userId, docId, i, d.page, d.loc, d.kind, d.text, vectors ? toBlob(vectors[i]!) : null, vectors ? embedder!.name : null);
           insFts.run(`${name}\n${d.text}`, Number(r.lastInsertRowid), userId);
         });
         // The swap is atomic: queries see the old version or the new one, never both and never neither.
