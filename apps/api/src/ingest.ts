@@ -63,7 +63,15 @@ export class IngestQueue {
 
       const embedder = await this.getEmbedder();
       if (!embedder) warnings.push("Semantic search model unavailable; this document is searchable by keywords only.");
-      const vectors = embedder ? await embedder.embedDocs(drafts.map((d) => `${name} (${d.loc})\n${d.text}`)) : null;
+      let vectors: Float32Array[] | null = null;
+      if (embedder) {
+        try {
+          vectors = await embedder.embedDocs(drafts.map((d) => `${name} (${d.loc})\n${d.text}`));
+        } catch (e) {
+          console.error("[ingest] embedding failed, keyword search only:", (e as Error).message.slice(0, 160));
+          warnings.push("Semantic search was unavailable while this file was processed; it is searchable by keywords only. Re-upload later for full search.");
+        }
+      }
 
       if (!alive()) return; // deleted while processing
       tx(db, () => {

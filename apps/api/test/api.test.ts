@@ -284,3 +284,14 @@ test("CSRF: cross-site writes are blocked, same-site writes are allowed", async 
   assert.equal(await post("https://app.example.com", "app.example.com"), 401, "same host passes the guard");
   assert.equal(await post("http://localhost:3000"), 401, "configured WEB_ORIGIN passes");
 });
+
+test("RESILIENCE: a failing embedding service falls back to keyword search", async () => {
+  const { search } = await import("../src/retrieve.js");
+  const c = await user();
+  const up = await c.upload("warranty.txt", "The warranty covers manufacturing defects for twenty four months from delivery.");
+  await c.waitReady(up.body.document.id);
+  const uid = (db.prepare("SELECT user_id FROM documents WHERE id = ?").get(up.body.document.id) as { user_id: number }).user_id;
+  const broken = { name: "broken", embedDocs: async () => { throw new Error("429"); }, embedQuery: async () => { throw new Error("429"); } };
+  const hits = await search(db, broken as any, uid, "How long is the warranty?");
+  assert.ok(hits.some((h) => h.text.includes("twenty four months")));
+});

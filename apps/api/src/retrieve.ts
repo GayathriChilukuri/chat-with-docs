@@ -37,8 +37,16 @@ export async function search(db: Db, embedder: Embedder | null, userId: number, 
     rows.forEach((r, i) => ranks.set(r.chunk_id, (ranks.get(r.chunk_id) ?? 0) + 1 / (60 + i)));
   }
 
+  let qv: Float32Array | null = null;
   if (embedder) {
-    const qv = await embedder.embedQuery(query);
+    try {
+      qv = await embedder.embedQuery(query);
+    } catch (e) {
+      // A hosted embedding API being down or rate-limited degrades to keyword search; it never blocks answers.
+      console.error("[search] query embedding failed, keyword only:", (e as Error).message.slice(0, 160));
+    }
+  }
+  if (embedder && qv) {
     const rows = db.prepare("SELECT id, embedding FROM chunks WHERE user_id = ? AND embedding IS NOT NULL AND embed_model = ?").all(userId, embedder.name) as { id: number; embedding: Uint8Array }[];
     const scored = rows.map((r) => ({ id: r.id, s: dot(qv, fromBlob(r.embedding)) })).sort((a, b) => b.s - a.s).slice(0, pool);
     scored.forEach((r, i) => ranks.set(r.id, (ranks.get(r.id) ?? 0) + 1 / (60 + i)));
