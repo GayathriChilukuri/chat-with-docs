@@ -99,7 +99,7 @@ export function anthropicLlm(config: Config): Llm {
 export function extractiveLlm(): Llm {
   const words = (s: string) => (s.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => w.length > 2 && !STOP.has(w));
   return {
-    name: "extractive (no ANTHROPIC_API_KEY)",
+    name: "extractive (no LLM key set)",
     generative: false,
     async answer({ question, sources }) {
       const q = new Set(words(question));
@@ -122,6 +122,47 @@ export function extractiveLlm(): Llm {
   };
 }
 
+/** Google Gemini via REST (free tier available from Google AI Studio). Structured JSON output. */
+export function geminiLlm(config: Config): Llm {
+  const schema = {
+    type: "OBJECT",
+    properties: {
+      answerable: { type: "BOOLEAN" },
+      answer: { type: "STRING" },
+      citations: { type: "ARRAY", items: { type: "OBJECT", properties: { source: { type: "STRING" }, quote: { type: "STRING" } }, required: ["source", "quote"] } },
+    },
+    required: ["answerable", "answer", "citations"],
+  };
+  return {
+    name: `gemini:${config.geminiModel}`,
+    generative: true,
+    async answer(input) {
+      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(config.geminiModel)}:generateContent`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-goog-api-key": config.geminiKey! },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
+          contents: [{ role: "user", parts: [{ text: renderPrompt(input) }] }],
+          generationConfig: { temperature: 0, responseMimeType: "application/json", responseSchema: schema },
+        }),
+        signal: AbortSignal.timeout(60_000),
+      });
+      if (!res.ok) throw new Error(`Gemini ${res.status}: ${(await res.text()).slice(0, 300)}`);
+      const data = (await res.json()) as { candidates?: { content?: { parts?: { text?: string }[] } }[] };
+      const text = data.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("");
+      if (!text) return { answerable: false, answer: "", citations: [] }; // blocked or empty: refuse, don't guess
+      const o = JSON.parse(text) as Partial<RawAnswer>;
+      return {
+        answerable: o.answerable === true,
+        answer: typeof o.answer === "string" ? o.answer : "",
+        citations: Array.isArray(o.citations) ? o.citations.filter((c) => c && typeof c.source === "string" && typeof c.quote === "string") : [],
+      };
+    },
+  };
+}
+
 export function pickLlm(config: Config): Llm {
-  return config.anthropicKey ? anthropicLlm(config) : extractiveLlm();
+  if (config.llmProvider === "anthropic" && config.anthropicKey) return anthropicLlm(config);
+  if (config.llmProvider === "gemini" && config.geminiKey) return geminiLlm(config);
+  return extractiveLlm();
 }

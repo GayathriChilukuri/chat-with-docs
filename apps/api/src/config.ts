@@ -4,6 +4,9 @@ export interface Config {
   dbPath: string;
   webOrigins: string[];
   secureCookies: boolean;
+  llmProvider: "anthropic" | "gemini" | "none";
+  geminiKey: string | null;
+  geminiModel: string;
   anthropicKey: string | null;
   model: string;
   embeddings: "local" | "fake";
@@ -22,6 +25,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     dbPath: env.DB_PATH ?? `${dataDir}/app.db`,
     webOrigins: (env.WEB_ORIGIN ?? "http://localhost:3000").split(",").map((s) => s.trim()),
     secureCookies: env.NODE_ENV === "production",
+    llmProvider:
+      (env.LLM_PROVIDER as Config["llmProvider"] | undefined) ??
+      (env.GEMINI_API_KEY?.trim() ? "gemini" : env.ANTHROPIC_API_KEY?.trim() ? "anthropic" : "none"),
+    geminiKey: env.GEMINI_API_KEY?.trim() || null,
+    geminiModel: env.GEMINI_MODEL ?? "gemini-2.5-flash",
     anthropicKey: env.ANTHROPIC_API_KEY?.trim() || null,
     model: env.ANTHROPIC_MODEL ?? "claude-sonnet-5-5",
     embeddings: env.EMBEDDINGS === "fake" ? "fake" : "local",

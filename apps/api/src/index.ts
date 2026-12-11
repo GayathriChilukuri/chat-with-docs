@@ -15,6 +15,6 @@ db.prepare("UPDATE documents SET status = 'failed', error = 'Interrupted by a re
 
 app.listen(config.port, () => {
   console.log(`API on http://localhost:${config.port}  llm=${llm.name}  embeddings=${config.embeddings}`);
-  if (!llm.generative) console.warn("No ANTHROPIC_API_KEY set: answers fall back to extractive mode. Set the key in .env for real answers.");
+  if (!llm.generative) console.warn("No LLM key set: answers fall back to extractive mode. Set GEMINI_API_KEY (free) or ANTHROPIC_API_KEY in .env.");
   void getEmbedder().then((e) => console.log(`embeddings ready: ${e?.name ?? "unavailable (keyword search only)"}`));
 });
