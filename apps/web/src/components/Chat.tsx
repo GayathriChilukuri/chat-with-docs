@@ -93,7 +93,7 @@ export function Chat({ conversationId, hasDocs, onCreated, onAnswered, generativ
     <div className="flex h-full flex-col">
       {!generative && (
         <p className="border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-900">
-          No <code>ANTHROPIC_API_KEY</code> is set, so answers are the best-matching passage copied word for word. Add a key in <code>.env</code> and restart for full answers.
+          No LLM key is set (<code>GEMINI_API_KEY</code> or <code>ANTHROPIC_API_KEY</code>), so answers are the best-matching passage copied word for word. Add a key in <code>.env</code> and restart for full answers.
         </p>
       )}
       <div className="flex-1 space-y-4 overflow-y-auto p-6">

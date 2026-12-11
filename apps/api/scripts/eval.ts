@@ -1,23 +1,23 @@
-// Live-model evaluation: runs the real pipeline (local embeddings + Claude) over the sample documents.
-// Usage: ANTHROPIC_API_KEY=... npm run eval        (exits non-zero if any case fails)
+// Live-model evaluation: runs the real pipeline (local embeddings + configured LLM) over the sample documents.
+// Usage: GEMINI_API_KEY=... npm run eval        (exits non-zero if any case fails)
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { loadConfig } from "../src/config.js";
 import { openDb } from "../src/db.js";
 import { lazyEmbedder } from "../src/embed.js";
-import { anthropicLlm } from "../src/llm.js";
+import { pickLlm } from "../src/llm.js";
 import { IngestQueue, nameKey, sha256 } from "../src/ingest.js";
 import { answerQuestion } from "../src/answer.js";
 
 const config = loadConfig();
-if (!config.anthropicKey) {
-  console.error("Set ANTHROPIC_API_KEY to run the live eval.");
+if (config.llmProvider === "none") {
+  console.error("Set GEMINI_API_KEY or ANTHROPIC_API_KEY in .env to run the live eval.");
   process.exit(2);
 }
 const samples = join(import.meta.dirname, "../../../samples");
 const db = openDb(":memory:");
 const getEmbedder = lazyEmbedder(config);
-const llm = anthropicLlm(config);
+const llm = pickLlm(config);
 const queue = new IngestQueue(db, config, getEmbedder);
 const uid = Number(db.prepare("INSERT INTO users (email, pw_hash) VALUES ('eval@x', 'x')").run().lastInsertRowid);
 
@@ -54,7 +54,13 @@ const cases: Case[] = [
 
 let failed = 0;
 for (const c of cases) {
-  const a = await answerQuestion(db, { embedder: await getEmbedder(), llm }, uid, c.q, []);
+  let a;
+  try {
+    a = await answerQuestion(db, { embedder: await getEmbedder(), llm }, uid, c.q, []);
+  } catch (err) {
+    console.error(`\nLLM call failed: ${(err as Error).message.slice(0, 250)}`);
+    process.exit(1);
+  }
   const text = `${a.text} ${a.note ?? ""}`;
   const problems: string[] = [];
   if (a.answerable !== c.answerable) problems.push(`answerable=${a.answerable}, expected ${c.answerable}`);
