@@ -272,3 +272,15 @@ test("LAYOUT: two-column prose is read as prose, not mistaken for a table", asyn
   assert.ok(all.indexOf("Left words") < all.indexOf("Right words"));
   assert.ok(!/Left[^\n]*Right/.test(all.split("\n")[0]!), "columns are not interleaved on one line");
 });
+
+test("CSRF: cross-site writes are blocked, same-site writes are allowed", async () => {
+  const post = (origin: string, xfh?: string) =>
+    fetch(base + "/api/auth/login", {
+      method: "POST",
+      headers: { "content-type": "application/json", origin, ...(xfh ? { "x-forwarded-host": xfh } : {}) },
+      body: JSON.stringify({ email: "nobody@example.com", password: "whatever-123" }),
+    }).then((r) => r.status);
+  assert.equal(await post("https://evil.example", "app.example.com"), 403);
+  assert.equal(await post("https://app.example.com", "app.example.com"), 401, "same host passes the guard");
+  assert.equal(await post("http://localhost:3000"), 401, "configured WEB_ORIGIN passes");
+});

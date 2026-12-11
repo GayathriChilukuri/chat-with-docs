@@ -74,7 +74,15 @@ export function originGuard(config: Config) {
   return (req: Request, res: Response, next: NextFunction) => {
     if (["GET", "HEAD", "OPTIONS"].includes(req.method)) return next();
     const origin = req.headers.origin;
-    if (origin && !config.webOrigins.includes(origin)) {
+    // Same-origin is always fine: the Next proxy forwards the host the browser used.
+    const host = String(req.headers["x-forwarded-host"] ?? req.headers.host ?? "").split(",")[0]!.trim();
+    let sameHost = false;
+    try {
+      sameHost = !!origin && new URL(origin).host === host;
+    } catch {
+      /* malformed Origin: treat as foreign */
+    }
+    if (origin && !sameHost && !config.webOrigins.includes(origin)) {
       return void res.status(403).json({ error: "Cross-origin request blocked." });
     }
     next();
