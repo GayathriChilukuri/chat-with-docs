@@ -10,7 +10,9 @@
     "test": "npm test -w apps/api",
     "typecheck": "npm run typecheck -w apps/api && npm run typecheck -w apps/web",
     "samples": "npm run samples -w apps/api",
-    "eval": "npm run eval -w apps/api"
+    "eval": "npm run eval -w apps/api",
+    "build": "npm run build -w apps/web",
+    "start": "concurrently -n api,web -k \"npm run start -w apps/api\" \"npm run start -w apps/web\""
   },
   "devDependencies": {
     "concurrently": "^9.1.0"
