@@ -50,7 +50,7 @@ export async function extract(kind: FileKind, buf: Buffer, maxPages: number): Pr
 export function extractIsolated(kind: FileKind, buf: Buffer, maxPages: number): Promise<Extracted> {
   const script = fileURLToPath(new URL("./extract-child.ts", import.meta.url));
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, ["--max-old-space-size=256", "--import", "tsx", script, JSON.stringify({ kind, maxPages })], {
+    const child = spawn(process.execPath, [`--max-old-space-size=${process.env.EXTRACT_HEAP_MB ?? 256}`, "--import", "tsx", script, JSON.stringify({ kind, maxPages })], {
       stdio: ["pipe", "pipe", "inherit"],
     });
     const timer = setTimeout(() => child.kill("SIGKILL"), 120_000);
