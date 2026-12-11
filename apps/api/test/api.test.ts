@@ -295,3 +295,27 @@ test("RESILIENCE: a failing embedding service falls back to keyword search", asy
   const hits = await search(db, broken as any, uid, "How long is the warranty?");
   assert.ok(hits.some((h) => h.text.includes("twenty four months")));
 });
+
+test("CITATIONS: tolerant of model formatting, strict about content", async () => {
+  const { sourceKey, cleanQuote, quoteInText } = await import("../src/answer.js");
+  assert.equal(sourceKey("[S2]"), "S2");
+  assert.equal(sourceKey("s 3"), "S3");
+  assert.equal(sourceKey("4"), "S4");
+  assert.equal(cleanQuote('"…issued within 14 days."'), "issued within 14 days.");
+  const src = "Refunds are issued within 14 days of a returned item being received by our warehouse.";
+  assert.ok(quoteInText("Refunds are issued … received by our warehouse", src), "ellipsis between real pieces");
+  assert.ok(!quoteInText("Refunds are issued … within 30 days", src), "a made-up piece fails");
+  assert.ok(!quoteInText("received by our warehouse … Refunds are issued", src), "pieces must be in order");
+
+  const c = await user();
+  const up = await c.upload("r.txt", src);
+  await c.waitReady(up.body.document.id);
+  const script = (r: RawAnswer): Llm => ({ name: "s", generative: true, answer: async () => r });
+  nextLlm = script({ answerable: true, answer: "Within 14 days [S1, S1].", citations: [{ source: "[S1]", quote: '"Refunds are issued within 14 days"' }] });
+  assert.equal((await c.ask("refund time?")).body.answer.content, "Within 14 days [1].");
+  nextLlm = script({ answerable: true, answer: "Within 14 days.", citations: [{ source: "S1", quote: "Refunds are issued within 14 days" }] });
+  const noMarkers = await c.ask("refund time?");
+  assert.equal(noMarkers.body.answer.answerable, 1, "verified quote without inline marker is kept");
+  assert.equal(noMarkers.body.answer.content, "Within 14 days. [1]");
+  nextLlm = extractiveLlm();
+});

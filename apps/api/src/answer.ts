@@ -23,6 +23,36 @@ export const NO_ANSWER = "I couldn't find an answer to that in your documents.";
 const norm = (s: string) =>
   s.normalize("NFKC").replace(/[‘’‛]/g, "'").replace(/[“”]/g, '"').replace(/[‐-―]/g, "-").replace(/\s+/g, " ").trim().toLowerCase();
 
+/** "S2", "[S2]", "s 2", "2" -> "S2". */
+export function sourceKey(s: string): string | null {
+  const m = /S?\s*(\d+)/i.exec(s.trim());
+  return m ? `S${m[1]}` : null;
+}
+
+/** Strip wrapping quotation marks and leading/trailing ellipses a model may add around a verbatim quote. */
+export function cleanQuote(q: string): string {
+  return q.trim().replace(/^["'“”‘’«»\s]+|["'“”‘’«»\s]+$/g, "").replace(/^(\.\.\.|…)\s*|\s*(\.\.\.|…)$/g, "").trim();
+}
+
+/**
+ * Verbatim check. A quote with an internal ellipsis is accepted only if every piece (8+ chars) appears
+ * in the source in order; anything paraphrased fails.
+ */
+export function quoteInText(quote: string, text: string): boolean {
+  const hay = [norm(sanitizeForPrompt(text)), norm(text)];
+  const pieces = norm(quote).split(/\s*(?:\.\.\.|…)\s*/).filter(Boolean);
+  if (!pieces.length || (pieces.length === 1 ? pieces[0]!.length < 6 : pieces.some((p) => p.length < 8))) return false;
+  return hay.some((h) => {
+    let from = 0;
+    for (const p of pieces) {
+      const at = h.indexOf(p, from);
+      if (at < 0) return false;
+      from = at + p.length;
+    }
+    return true;
+  });
+}
+
 /**
  * Retrieve, ask the model, then CHECK its work: a citation survives only if its quote really
  * appears in the chunk it points at. Claims whose citations fail are dropped; if nothing
@@ -52,23 +82,29 @@ export async function answerQuestion(
 
   const verified = new Map<string, string>(); // source id -> first verified quote
   for (const c of raw.citations) {
-    const hit = byId.get(c.source.trim().toUpperCase());
-    const q = norm(c.quote);
-    if (!hit || q.length < 8) continue;
-    if (norm(sanitizeForPrompt(hit.text)).includes(q) || norm(hit.text).includes(q)) {
-      if (!verified.has(c.source.trim().toUpperCase())) verified.set(c.source.trim().toUpperCase(), c.quote.trim());
-    }
+    const key = sourceKey(c.source);
+    const hit = key ? byId.get(key) : undefined;
+    const quote = cleanQuote(c.quote);
+    const ok = !!hit && quoteInText(quote, hit.text);
+    // Log the shape of a rejected citation (never its text) so format drift between models is visible.
+    if (!ok) console.warn(`[verify] rejected source=${JSON.stringify(c.source).slice(0, 20)} found=${!!hit} quoteLen=${quote.length}`);
+    if (ok && !verified.has(key!)) verified.set(key!, quote);
   }
 
   // Renumber markers by first appearance and drop any marker that has no verified quote.
+  // Accepts [S1], [S1, S2], [S1; S2] and [s1].
   const order: string[] = [];
-  let text = raw.answer.replace(/\s*\[(S\d+)\]/gi, (_m, id: string) => {
-    const key = id.toUpperCase();
-    if (!verified.has(key)) return "";
+  const num = (key: string) => {
     if (!order.includes(key)) order.push(key);
-    return ` [${order.indexOf(key) + 1}]`;
+    return order.indexOf(key) + 1;
+  };
+  let text = raw.answer.replace(/\s*\[((?:\s*S\s*\d+\s*[,;]?)+)\]/gi, (_m, ids: string) => {
+    const keys = [...new Set([...ids.matchAll(/S\s*(\d+)/gi)].map((m) => `S${m[1]}`))].filter((k) => verified.has(k));
+    return keys.length ? " " + keys.map((k) => `[${num(k)}]`).join("") : "";
   });
   text = text.replace(/[ \t]+\n/g, "\n").trim();
+  // Model gave verified quotes but forgot inline markers: attach them at the end rather than discard real evidence.
+  if (!order.length && verified.size) text = `${text} ${[...verified.keys()].map((k) => `[${num(k)}]`).join("")}`;
 
   if (!order.length) {
     return { answerable: false, text: NO_ANSWER, citations: [], note: "I found related passages but couldn't verify a quote that supports an answer, so I'm not going to guess." };
