@@ -1,6 +1,6 @@
 # Demo script (~4 min)
 
-Setup: `npm install && cp .env.example .env` (add `GEMINI_API_KEY`), `npm run dev`, open http://localhost:3000.
+Setup: either the live URL https://chat-with-docs-cgda.onrender.com (open it a minute early to wake it), or `npm install && cp .env.example .env` (add `GEMINI_API_KEY`), `npm run dev`, open http://localhost:3000.
 
 1. **Sign up**, upload `samples/v1/acme-leave-policy.pdf` and `samples/vendor-rate-card.pdf`.
 2. Ask "How many days of annual leave after 5 years?" then open the citation: the quote is the *table row*, with page number.
