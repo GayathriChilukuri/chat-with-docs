@@ -2,7 +2,7 @@
 
 Sign up, upload PDFs / DOCX / TXT / MD, and ask questions in plain language. Every answer carries numbered citations that open to the exact passage (document, version, page) it came from. If your documents don't contain the answer, the app says so instead of guessing.
 
-TypeScript throughout: Next.js + Tailwind frontend, Express backend, SQLite (built-in `node:sqlite`), local embeddings, Claude for answers. Built from scratch, no RAG framework or template.
+TypeScript throughout: Next.js + Tailwind frontend, Express backend, SQLite (built-in `node:sqlite`), local embeddings, and a pluggable LLM for answers (Google Gemini free tier by default, Claude optional). Built from scratch, no RAG framework or template.
 
 ## Run it
 
@@ -10,30 +10,40 @@ Needs Node 22.5+ (developed on Node 26).
 
 ```bash
 npm install
-cp .env.example .env        # then put your ANTHROPIC_API_KEY in .env
+cp .env.example .env        # then add a free GEMINI_API_KEY (https://aistudio.google.com/apikey)
 npm run dev                 # web on :3000, api on :4000
 ```
 
 Open http://localhost:3000. The first start downloads a ~35 MB embedding model once (needs internet); after that it runs offline.
 
-- **No API key?** It still runs, in an *extractive* mode that returns the best-matching passage verbatim (clearly flagged in the UI). That lets you try upload, search, citations, versions and delete without a key, but it is not the real product.
+- **LLM choice.** Set `GEMINI_API_KEY` (free from Google AI Studio, no card) or `ANTHROPIC_API_KEY`; `LLM_PROVIDER` forces one. Both go through the same interface and the same quote verification, so switching providers cannot weaken the citation guarantee.
+- **No key at all?** It still runs, in an *extractive* mode that returns the best-matching passage verbatim (clearly flagged in the UI). That lets you try upload, search, citations, versions and delete, but it is not the real product.
 - Sample files to try are in [`samples/`](samples), including a real-world one, `samples/external/irs-form-1040-es.pdf` (IRS Form 1040-ES, a public-domain US government PDF from irs.gov with two-column text, tax tables and worksheets). Others are generated (regenerate with `npm run samples`): two versions of a leave policy with a table, a multi-page price table, and a text file with a hostile "ignore previous instructions" paragraph.
-- `npm run eval` runs 11 questions through the real Claude pipeline over the samples (table lookups, version values, refusals, the injection file) and exits non-zero on any failure. Needs `ANTHROPIC_API_KEY`; I could not run it myself.
+- `npm run eval` runs 11 questions through the real LLM pipeline over the samples (table lookups, version values, refusals, the injection file) and exits non-zero on any failure. Needs a key.
 - `npm test` runs the 13 API tests (no network, no key needed). `npm run typecheck` checks both apps.
 
 ## How it works
 
 ```
 upload ─► detect type ─► extract (layout-aware) ─► chunk ─► embed (local) ─► SQLite (chunks + FTS5 + vectors)
-ask    ─► hybrid search (BM25 + cosine, fused by RRF, user_id-scoped) ─► Claude (forced JSON tool call)
+ask    ─► hybrid search (BM25 + cosine, fused by RRF, user_id-scoped) ─► LLM (forced structured JSON)
        ─► VERIFY every quote against the retrieved text ─► renumber citations ─► answer or refusal
 ```
 
 - **Extraction (`extract.ts`).** PDFs go through `pdfjs-dist`, but I don't use its flat text. I take each text fragment's position, group fragments into lines by y-coordinate, and split a line into cells wherever the horizontal gap is wider than ~1.5 em. Two or more consecutive multi-cell lines become a *table block* rendered as `a | b | c` rows; a single line directly under a row that lines up with a column is treated as a wrapped cell. Headings are separated from body text by font-size change. Multi-column pages (found when testing on the IRS form, where they were first misread as tables) are detected by a shared gutter and read column by column. DOCX tables (via `mammoth`) and Markdown tables get the same representation.
 - **Chunking (`chunk.ts`).** ~1,100 characters, never across pages (so citations have an exact page). Tables are their own chunks; when a table is too long it is split by rows and **the header row is repeated in every piece**, so "$78.40" never loses its column name.
 - **Search (`retrieve.ts`).** Keyword (SQLite FTS5/BM25) catches exact things like clause numbers and part codes; vectors (bge-small-en-v1.5, 384-d, run locally) catch paraphrases. Results are merged with reciprocal-rank fusion. Every statement is bound to the caller's `user_id`.
-- **Answering (`llm.ts`, `answer.ts`).** Claude is forced to call a `respond` tool returning `{answerable, answer, citations[{source, quote}]}`. The server then checks that each quote appears verbatim (whitespace/quote-style normalised) in the chunk it names. Unverifiable markers are removed; if nothing verifiable remains, the answer is replaced with "I couldn't find an answer to that in your documents."
+- **Answering (`llm.ts`, `answer.ts`).** The model is forced to return structured output `{answerable, answer, citations[{source, quote}]}`. The server then checks that each quote appears verbatim (whitespace/quote-style normalised) in the chunk it names. Unverifiable markers are removed; if nothing verifiable remains, the answer is replaced with "I couldn't find an answer to that in your documents."
 - **Auth (`auth.ts`).** Email + password (scrypt), random 256-bit session tokens stored hashed, `HttpOnly; SameSite=Lax` cookie, Origin check on writes, login/ask rate limits.
+
+## Deploy
+
+A `Dockerfile` runs both processes in one container (Next.js on `$PORT`, Express on 4000, `/api/*` proxied). Set these environment variables as secrets, never in the repo:
+
+- `GEMINI_API_KEY` (or `ANTHROPIC_API_KEY`)
+- `WEB_ORIGIN` = the public URL of the deployment (used for the cross-site write check)
+
+Hosted free tiers have ephemeral disks, so the SQLite file resets on restart; mount a persistent volume at `DATA_DIR` for anything beyond a demo. The embedding model (~35 MB) downloads on first start.
 
 ## How each user concern is handled
 
@@ -49,7 +59,7 @@ ask    ─► hybrid search (BM25 + cosine, fused by RRF, user_id-scoped) ─►
 ## Decisions and trade-offs
 
 - **Refuse over recall.** The verifier will sometimes reject a correct answer whose quote was paraphrased. I chose that: a false refusal costs a re-ask, a false answer costs a decision. Because answers are verified *before* display, I don't stream tokens; answers appear all at once (a few seconds).
-- **Local embeddings, hosted generation.** Embedding every chunk through a third-party API would send the *entire* corpus off-box. Local `bge-small` keeps that on the machine; only the ~8 retrieved passages per question go to Claude. Quality is a notch below the best hosted embedders.
+- **Local embeddings, hosted generation.** Embedding every chunk through a third-party API would send the *entire* corpus off-box. Local `bge-small` keeps that on the machine; only the ~8 retrieved passages per question go to the LLM provider. Quality is a notch below the best hosted embedders.
 - **SQLite + brute-force cosine.** One file, zero services, "one command" start. Vector search loads the user's vectors per query, which is fine up to a few tens of thousands of chunks. Past that, move to Postgres + pgvector (the table shapes map directly).
 - **Hybrid over vectors-only** because contracts and manuals are full of identifiers and numbers that embeddings blur.
 - **Don't store the original files.** Less to leak and less to delete. Cost: no "open the PDF at page 4" link; you get document, version, page and the quote.
@@ -69,8 +79,8 @@ ask    ─► hybrid search (BM25 + cosine, fused by RRF, user_id-scoped) ─►
 
 1. **Plausible but wrong answers still happen.** Verification proves the quote exists, not that it logically answers the question (e.g. the right sentence about the wrong employee grade, or a table row with merged cells read wrong). Mitigated by showing the quote next to every answer, but users must actually look.
 2. **Table extraction is heuristic.** Spanning/merged cells, rotated headers, and tables drawn as images will degrade. This is the area I'd test hardest on real customer PDFs first.
-3. **Prompt injection is mitigated, not solved.** The structural defences are tested; how well the real model resists a sophisticated injection is not covered by automated tests, and I have not run the live-model path myself (no API key was available in my build environment, so Claude calls are exercised only through the typed interface and the mock). Please run the demo with your key before trusting that path.
-4. **Documents leave the machine at question time.** The retrieved passages go to Anthropic's API. "Private" is true between users of this app and for storage; it is not true against the model provider. Enterprise users need a data-handling agreement or a self-hosted model.
+3. **Prompt injection is mitigated, not solved.** The structural defences are tested; how well a real model resists a sophisticated injection depends on the model. `npm run eval` includes the hostile sample, but it is a small check, not a guarantee.
+4. **Documents leave the machine at question time.** The retrieved passages go to the LLM provider's API. "Private" is true between users of this app and for storage; it is not true against the model provider. Worse, Google's *free* Gemini tier may use submitted content to improve its products, so the free default is fine for a demo and wrong for real confidential documents: use a paid/zero-retention plan, Claude with a data agreement, or a self-hosted model (the provider interface is one small function).
 5. **Deletion has limits.** The live database is scrubbed, but copies in backups, OS snapshots, or the model provider's logs are outside the app's control. There are no backups in this version, which keeps the claim honest.
 6. **No encryption at rest, in-memory rate limiting, single process.** Fine for a first ship behind a trusted host; a multi-instance or hosted deployment needs disk encryption, Redis-backed limits, and Postgres.
 7. **Account enumeration** via the signup "already registered" message. A deliberate usability trade-off, rate-limited.
