@@ -43,9 +43,19 @@ A `Dockerfile` runs both processes in one container (Next.js on `$PORT`, Express
 - `GEMINI_API_KEY` (or `ANTHROPIC_API_KEY`)
 - `WEB_ORIGIN` = the public URL of the deployment (used for the cross-site write check)
 
-Hugging Face Spaces (free, Docker SDK): create a Space, add the two secrets in its Settings, then run `scripts/deploy-hf.sh <user>/<space>`. Open the direct `*.hf.space` URL (the embedded huggingface.co page blocks the session cookie).
+**Render (free tier), via [`render.yaml`](render.yaml):** New → Blueprint → pick this repo, paste the two values, deploy. `start.sh` runs the two processes directly (no npm wrappers) with capped heaps.
 
-Hosted free tiers have ephemeral disks, so the SQLite file resets on restart; mount a persistent volume at `DATA_DIR` for anything beyond a demo. The embedding model (~35 MB) downloads on first start.
+Fitting into 512 MB took two changes, both measured locally:
+
+| | API + web memory |
+|---|---|
+| Original (`npm start`, local embedding model) | ~1.8 GB |
+| No local model, still npm wrappers, in-process PDF parsing | ~760 MB |
+| `start.sh` + PDF extraction in a short-lived child process | **~250 MB** steady |
+
+- **Extraction runs in a child process** (`extract-child.ts`). `pdfjs` keeps ~100 MB of heap after parsing and peaks ~250 MB; in a child, that memory goes back to the OS when it exits. Bonus: a malicious or pathological PDF can only crash or time out the child (2-minute limit), not the server.
+- **The deployed instance uses `EMBEDDINGS=gemini`** instead of the local model. That is a real privacy trade-off: every chunk of every uploaded document is sent to Google at upload time, not just the passages used for an answer. It is acceptable for a demo with sample files and is the first thing I'd change for real users (bigger instance, local model). Vectors are tagged with the model that made them, so switching modes never compares incompatible vectors.
+- **Free-tier limits:** the instance sleeps after ~15 minutes idle (first request takes ~1 minute), and the disk is ephemeral, so accounts and documents reset on restart or redeploy.
 
 ## How each user concern is handled
 
@@ -61,7 +71,7 @@ Hosted free tiers have ephemeral disks, so the SQLite file resets on restart; mo
 ## Decisions and trade-offs
 
 - **Refuse over recall.** The verifier will sometimes reject a correct answer whose quote was paraphrased. I chose that: a false refusal costs a re-ask, a false answer costs a decision. Because answers are verified *before* display, I don't stream tokens; answers appear all at once (a few seconds).
-- **Local embeddings, hosted generation.** Embedding every chunk through a third-party API would send the *entire* corpus off-box. Local `bge-small` keeps that on the machine; only the ~8 retrieved passages per question go to the LLM provider. Quality is a notch below the best hosted embedders.
+- **Local embeddings, hosted generation.** Embedding every chunk through a third-party API would send the *entire* corpus off-box. Local `bge-small` keeps that on the machine; only the ~8 retrieved passages per question go to the LLM provider. Quality is a notch below the best hosted embedders. (The free hosted demo is the exception: it can't fit the model in 512 MB, so it uses Gemini embeddings; see Deploy.)
 - **SQLite + brute-force cosine.** One file, zero services, "one command" start. Vector search loads the user's vectors per query, which is fine up to a few tens of thousands of chunks. Past that, move to Postgres + pgvector (the table shapes map directly).
 - **Hybrid over vectors-only** because contracts and manuals are full of identifiers and numbers that embeddings blur.
 - **Don't store the original files.** Less to leak and less to delete. Cost: no "open the PDF at page 4" link; you get document, version, page and the quote.
