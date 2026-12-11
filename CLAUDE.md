@@ -16,6 +16,7 @@ This is a RAG app ("chat with your documents"). Users decide things from its ans
 
 ## Working rules
 - Run `npm test` and `npm run typecheck` before declaring anything done.
+- Every LLM provider must pass through `answer.ts` verification; never let a provider's output reach the UI directly.
 - Prefer failing closed: when unsure, refuse to answer and say why.
 - Don't add dependencies for things the platform does (auth hashing uses `crypto.scrypt`, DB uses `node:sqlite`).
 - Never commit secrets; `.env` and `data/` are git-ignored.
