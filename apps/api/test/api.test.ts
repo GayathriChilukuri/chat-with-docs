@@ -9,7 +9,9 @@ import { loadConfig } from "../src/config.js";
 import { openDb, type Db } from "../src/db.js";
 import { fakeEmbedder } from "../src/embed.js";
 import { extractiveLlm, renderPrompt, type Llm, type RawAnswer } from "../src/llm.js";
-import { splitTable } from "../src/chunk.js";
+import { splitTable, chunkSections } from "../src/chunk.js";
+import { extract } from "../src/extract.js";
+import PDFDocument from "pdfkit";
 import { scanForInjection } from "../src/ingest.js";
 
 const samples = join(import.meta.dirname, "../../../samples");
@@ -251,4 +253,22 @@ test("UPLOADS: bad files fail with a clear message and never become searchable",
   const dup = await c.upload("a.txt", "Unique content about elephants and their migration routes.");
   await c.waitReady(dup.body.document.id);
   assert.equal((await c.upload("b.txt", "Unique content about elephants and their migration routes.")).status, 409);
+});
+
+test("LAYOUT: two-column prose is read as prose, not mistaken for a table", async () => {
+  const doc = new PDFDocument({ margin: 50 });
+  const chunks: Buffer[] = [];
+  doc.on("data", (c) => chunks.push(c));
+  const done = new Promise<void>((r) => doc.on("end", () => r()));
+  const para = (w: string) => Array.from({ length: 14 }, () => `${w} words fill this column with ordinary sentences about taxes.`).join(" ");
+  doc.fontSize(10).text(para("Left"), 50, 80, { width: 230 });
+  doc.text(para("Right"), 320, 80, { width: 230 });
+  doc.end();
+  await done;
+  const ex = await extract("pdf", Buffer.concat(chunks), 10);
+  const out = chunkSections(ex.sections);
+  assert.equal(out.filter((c) => c.kind === "table").length, 0);
+  const all = out.map((c) => c.text).join("\n");
+  assert.ok(all.indexOf("Left words") < all.indexOf("Right words"));
+  assert.ok(!/Left[^\n]*Right/.test(all.split("\n")[0]!), "columns are not interleaved on one line");
 });

@@ -17,9 +17,9 @@ npm run dev                 # web on :3000, api on :4000
 Open http://localhost:3000. The first start downloads a ~35 MB embedding model once (needs internet); after that it runs offline.
 
 - **No API key?** It still runs, in an *extractive* mode that returns the best-matching passage verbatim (clearly flagged in the UI). That lets you try upload, search, citations, versions and delete without a key, but it is not the real product.
-- Sample files to try are in [`samples/`](samples) (regenerate with `npm run samples`): two versions of a leave policy with a table, a multi-page price table, and a text file with a hostile "ignore previous instructions" paragraph.
+- Sample files to try are in [`samples/`](samples), including a real-world one, `samples/external/irs-form-1040-es.pdf` (IRS Form 1040-ES, a public-domain US government PDF from irs.gov with two-column text, tax tables and worksheets). Others are generated (regenerate with `npm run samples`): two versions of a leave policy with a table, a multi-page price table, and a text file with a hostile "ignore previous instructions" paragraph.
 - `npm run eval` runs 11 questions through the real Claude pipeline over the samples (table lookups, version values, refusals, the injection file) and exits non-zero on any failure. Needs `ANTHROPIC_API_KEY`; I could not run it myself.
-- `npm test` runs the 12 API tests (no network, no key needed). `npm run typecheck` checks both apps.
+- `npm test` runs the 13 API tests (no network, no key needed). `npm run typecheck` checks both apps.
 
 ## How it works
 
@@ -29,7 +29,7 @@ ask    ─► hybrid search (BM25 + cosine, fused by RRF, user_id-scoped) ─►
        ─► VERIFY every quote against the retrieved text ─► renumber citations ─► answer or refusal
 ```
 
-- **Extraction (`extract.ts`).** PDFs go through `pdfjs-dist`, but I don't use its flat text. I take each text fragment's position, group fragments into lines by y-coordinate, and split a line into cells wherever the horizontal gap is wider than ~1.5 em. Two or more consecutive multi-cell lines become a *table block* rendered as `a | b | c` rows; a single line directly under a row that lines up with a column is treated as a wrapped cell. Headings are separated from body text by font-size change. DOCX tables (via `mammoth`) and Markdown tables get the same representation.
+- **Extraction (`extract.ts`).** PDFs go through `pdfjs-dist`, but I don't use its flat text. I take each text fragment's position, group fragments into lines by y-coordinate, and split a line into cells wherever the horizontal gap is wider than ~1.5 em. Two or more consecutive multi-cell lines become a *table block* rendered as `a | b | c` rows; a single line directly under a row that lines up with a column is treated as a wrapped cell. Headings are separated from body text by font-size change. Multi-column pages (found when testing on the IRS form, where they were first misread as tables) are detected by a shared gutter and read column by column. DOCX tables (via `mammoth`) and Markdown tables get the same representation.
 - **Chunking (`chunk.ts`).** ~1,100 characters, never across pages (so citations have an exact page). Tables are their own chunks; when a table is too long it is split by rows and **the header row is repeated in every piece**, so "$78.40" never loses its column name.
 - **Search (`retrieve.ts`).** Keyword (SQLite FTS5/BM25) catches exact things like clause numbers and part codes; vectors (bge-small-en-v1.5, 384-d, run locally) catch paraphrases. Results are merged with reciprocal-rank fusion. Every statement is bound to the caller's `user_id`.
 - **Answering (`llm.ts`, `answer.ts`).** Claude is forced to call a `respond` tool returning `{answerable, answer, citations[{source, quote}]}`. The server then checks that each quote appears verbatim (whitespace/quote-style normalised) in the chunk it names. Unverifiable markers are removed; if nothing verifiable remains, the answer is replaced with "I couldn't find an answer to that in your documents."

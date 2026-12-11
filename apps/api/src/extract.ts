@@ -89,7 +89,7 @@ function groupLines(items: Item[]): Line[] {
       }
       prevEnd = it.x + it.w;
     }
-    for (const c of cells) c.text = c.text.replace(/\s+/g, " ").trim();
+    for (const c of cells) c.text = c.text.replace(/(\s?\.){4,}/g, " ").replace(/\s+/g, " ").trim(); // drop dot leaders
     return { y: row[0]!.y, h, cells: cells.filter((c) => c.text) };
   });
 }
@@ -144,6 +144,33 @@ function linesToBlocks(lines: Line[]): Block[] {
   return blocks;
 }
 
+
+/**
+ * Multi-column prose (newspapers, forms, papers) looks like a table to a line-based reader: every
+ * line splits into two long "cells". If many lines split at the same x with long left text, we have
+ * a gutter; read the left column top to bottom, then the right one.
+ */
+function findGutter(items: Item[]): number | null {
+  const buckets = new Map<number, number>();
+  for (const l of groupLines(items)) {
+    if (l.cells.length >= 2 && l.cells[0]!.text.length > 40) {
+      const b = Math.round(l.cells[1]!.x / 6);
+      buckets.set(b, (buckets.get(b) ?? 0) + 1);
+    }
+  }
+  let best: [number, number] | null = null;
+  for (const [b, n] of buckets) if (!best || n > best[1]) best = [b, n];
+  return best && best[1] >= 6 ? best[0] * 6 - 5 : null;
+}
+
+function pageBlocks(items: Item[]): Block[] {
+  const gutter = findGutter(items);
+  if (gutter == null) return linesToBlocks(groupLines(items));
+  const left = items.filter((i) => i.x < gutter);
+  const right = items.filter((i) => i.x >= gutter);
+  return [...linesToBlocks(groupLines(left)), ...linesToBlocks(groupLines(right))];
+}
+
 async function extractPdf(buf: Buffer, maxPages: number): Promise<Extracted> {
   const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
   const require = createRequire(import.meta.url);
@@ -176,7 +203,7 @@ async function extractPdf(buf: Buffer, maxPages: number): Promise<Extracted> {
       if (typeof it.str !== "string") continue;
       items.push({ str: it.str, x: it.transform[4], y: it.transform[5], w: it.width, h: Math.abs(it.height) || Math.abs(it.transform[3]) || 10 });
     }
-    const blocks = linesToBlocks(groupLines(items));
+    const blocks = pageBlocks(items);
     if (!blocks.length) emptyPages.push(p);
     else sections.push({ loc: `p. ${p}`, page: p, blocks });
     page.cleanup();
