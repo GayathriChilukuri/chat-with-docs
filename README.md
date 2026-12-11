@@ -43,6 +43,8 @@ A `Dockerfile` runs both processes in one container (Next.js on `$PORT`, Express
 - `GEMINI_API_KEY` (or `ANTHROPIC_API_KEY`)
 - `WEB_ORIGIN` = the public URL of the deployment (used for the cross-site write check)
 
+Hugging Face Spaces (free, Docker SDK): create a Space, add the two secrets in its Settings, then run `scripts/deploy-hf.sh <user>/<space>`. Open the direct `*.hf.space` URL (the embedded huggingface.co page blocks the session cookie).
+
 Hosted free tiers have ephemeral disks, so the SQLite file resets on restart; mount a persistent volume at `DATA_DIR` for anything beyond a demo. The embedding model (~35 MB) downloads on first start.
 
 ## How each user concern is handled
