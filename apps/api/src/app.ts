@@ -7,7 +7,7 @@ import { checkpoint, purgeDocument, tx, type Db } from "./db.js";
 import { COOKIE, createSession, destroySession, hashPassword, originGuard, rateLimiter, requireAuth, sessionMiddleware, verifyPassword } from "./auth.js";
 import { IngestQueue, nameKey, sha256 } from "./ingest.js";
 import type { Embedder } from "./embed.js";
-import type { Llm } from "./llm.js";
+import { LlmBusy, type Llm } from "./llm.js";
 import { answerQuestion } from "./answer.js";
 
 export interface Deps {
@@ -214,7 +214,8 @@ export function createApp(deps: Deps) {
     try {
       ans = await answerQuestion(db, { embedder: await deps.getEmbedder(), llm: deps.llm }, uid, p.data.question, prior);
     } catch (e) {
-      console.error("[answer] failed", (e as Error).message);
+      console.error("[answer] failed", (e as Error).message.slice(0, 300));
+      if (e instanceof LlmBusy) return res.status(503).json({ error: "The AI service is busy (free-tier rate limit). Wait a minute and ask again." });
       return res.status(502).json({ error: "The answer service failed. Your question wasn't saved; try again." });
     }
     const full = ans.note && !ans.answerable ? `${ans.text} ${ans.note}` : ans.text;
