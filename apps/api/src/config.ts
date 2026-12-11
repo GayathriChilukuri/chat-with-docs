@@ -29,7 +29,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       (env.LLM_PROVIDER as Config["llmProvider"] | undefined) ??
       (env.GEMINI_API_KEY?.trim() ? "gemini" : env.ANTHROPIC_API_KEY?.trim() ? "anthropic" : "none"),
     geminiKey: env.GEMINI_API_KEY?.trim() || null,
-    geminiModel: env.GEMINI_MODEL ?? "gemini-2.5-flash",
+    geminiModel: env.GEMINI_MODEL ?? "gemini-3.5-flash-lite",
     anthropicKey: env.ANTHROPIC_API_KEY?.trim() || null,
     model: env.ANTHROPIC_MODEL ?? "claude-sonnet-5-5",
     embeddings: env.EMBEDDINGS === "fake" ? "fake" : env.EMBEDDINGS === "gemini" ? "gemini" : "local",
