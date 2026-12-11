@@ -9,8 +9,6 @@ services:
     envVars:
       - key: GEMINI_API_KEY
         sync: false            # entered in the Render dashboard, never committed
-      - key: WEB_ORIGIN
-        sync: false            # the service's public URL, e.g. https://chat-with-docs.onrender.com
       - key: EMBEDDINGS
         value: gemini          # no 1 GB local model on a 512 MB instance
       - key: API_HEAP_MB

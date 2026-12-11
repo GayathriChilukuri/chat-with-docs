@@ -41,7 +41,7 @@ ask    ─► hybrid search (BM25 + cosine, fused by RRF, user_id-scoped) ─►
 A `Dockerfile` runs both processes in one container (Next.js on `$PORT`, Express on 4000, `/api/*` proxied). Set these environment variables as secrets, never in the repo:
 
 - `GEMINI_API_KEY` (or `ANTHROPIC_API_KEY`)
-- `WEB_ORIGIN` = the public URL of the deployment (used for the cross-site write check)
+- `WEB_ORIGIN` (optional): extra allowed origins for writes. Same-host requests are always allowed, so a deployment needs no URL configured.
 
 **Render (free tier), via [`render.yaml`](render.yaml):** New → Blueprint → pick this repo, paste the two values, deploy. `start.sh` runs the two processes directly (no npm wrappers) with capped heaps.
 
