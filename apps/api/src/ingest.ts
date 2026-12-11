@@ -3,7 +3,7 @@ import type { Config } from "./config.js";
 import { checkpoint, purgeDocument, tx, type Db } from "./db.js";
 import { chunkSections } from "./chunk.js";
 import { toBlob, type Embedder } from "./embed.js";
-import { detectKind, extract, UnsupportedFile } from "./extract.js";
+import { detectKind, extractIsolated, UnsupportedFile } from "./extract.js";
 
 export const sha256 = (b: Buffer) => createHash("sha256").update(b).digest("hex");
 export const nameKey = (n: string) => n.normalize("NFKC").trim().toLowerCase();
@@ -45,7 +45,7 @@ export class IngestQueue {
     const alive = () => db.prepare("SELECT 1 FROM documents WHERE id = ? AND user_id = ?").get(docId, userId) !== undefined;
     try {
       const kind = detectKind(name, buf);
-      const ex = await extract(kind, buf, this.config.maxPages);
+      const ex = await extractIsolated(kind, buf, this.config.maxPages);
       const drafts = chunkSections(ex.sections);
       if (!drafts.length) {
         return this.fail(

@@ -1,4 +1,6 @@
 import { createRequire } from "node:module";
+import { spawn } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import mammoth from "mammoth";
 
 export interface Block {
@@ -42,6 +44,31 @@ export async function extract(kind: FileKind, buf: Buffer, maxPages: number): Pr
   if (kind === "pdf") return extractPdf(buf, maxPages);
   if (kind === "docx") return extractDocx(buf);
   return extractPlain(buf.toString("utf8"), kind === "md");
+}
+
+/** Extract in a child process (see extract-child.ts). 2-minute limit per file. */
+export function extractIsolated(kind: FileKind, buf: Buffer, maxPages: number): Promise<Extracted> {
+  const script = fileURLToPath(new URL("./extract-child.ts", import.meta.url));
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, ["--max-old-space-size=256", "--import", "tsx", script, JSON.stringify({ kind, maxPages })], {
+      stdio: ["pipe", "pipe", "inherit"],
+    });
+    const timer = setTimeout(() => child.kill("SIGKILL"), 120_000);
+    const out: Buffer[] = [];
+    child.stdout.on("data", (d) => out.push(d));
+    child.on("error", reject);
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      try {
+        const r = JSON.parse(Buffer.concat(out).toString("utf8"));
+        if (r.ok) return resolve(r.ex);
+        return reject(r.unsupported ? new UnsupportedFile(r.message) : new Error(r.message));
+      } catch {
+        reject(new UnsupportedFile(code === null ? "This file took too long to read." : "This file couldn't be read (it may be corrupted or too complex)."));
+      }
+    });
+    child.stdin.end(buf);
+  });
 }
 
 /* ------------------------------ PDF ------------------------------ */
