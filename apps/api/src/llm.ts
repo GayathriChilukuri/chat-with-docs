@@ -14,6 +14,13 @@ export interface RawAnswer {
   answer: string;
   citations: { source: string; quote: string }[];
 }
+/** The provider is rate-limiting us; worth telling the user to retry shortly. */
+export class LlmBusy extends Error {
+  constructor() {
+    super("LLM rate limited");
+  }
+}
+
 export interface Llm {
   name: string;
   /** True when answers come from a real model rather than the extractive fallback. */
@@ -137,16 +144,24 @@ export function geminiLlm(config: Config): Llm {
     name: `gemini:${config.geminiModel}`,
     generative: true,
     async answer(input) {
-      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(config.geminiModel)}:generateContent`, {
-        method: "POST",
-        headers: { "content-type": "application/json", "x-goog-api-key": config.geminiKey! },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
-          contents: [{ role: "user", parts: [{ text: renderPrompt(input) }] }],
-          generationConfig: { temperature: 0, responseMimeType: "application/json", responseSchema: schema },
-        }),
-        signal: AbortSignal.timeout(60_000),
+      const body = JSON.stringify({
+        systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
+        contents: [{ role: "user", parts: [{ text: renderPrompt(input) }] }],
+        generationConfig: { temperature: 0, responseMimeType: "application/json", responseSchema: schema },
       });
+      let res: Response;
+      // Free tier: per-minute limits and occasional overload. Retry 429/5xx with backoff.
+      for (let attempt = 0; ; attempt++) {
+        res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(config.geminiModel)}:generateContent`, {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-goog-api-key": config.geminiKey! },
+          body,
+          signal: AbortSignal.timeout(60_000),
+        });
+        if (!(res.status === 429 || res.status >= 500) || attempt >= 2) break;
+        await new Promise((r) => setTimeout(r, 4_000 * 2 ** attempt));
+      }
+      if (res.status === 429) throw new LlmBusy();
       if (!res.ok) throw new Error(`Gemini ${res.status}: ${(await res.text()).slice(0, 300)}`);
       const data = (await res.json()) as { candidates?: { content?: { parts?: { text?: string }[] } }[] };
       const text = data.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("");
