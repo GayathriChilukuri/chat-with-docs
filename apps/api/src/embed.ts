@@ -39,14 +39,21 @@ function geminiEmbedder(apiKey: string): Embedder {
   const call = async (texts: string[], taskType: string) => {
     const out: Float32Array[] = [];
     for (let i = 0; i < texts.length; i += 100) {
-      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:batchEmbedContents`, {
-        method: "POST",
-        headers: { "content-type": "application/json", "x-goog-api-key": apiKey },
-        body: JSON.stringify({
-          requests: texts.slice(i, i + 100).map((t) => ({ model: `models/${model}`, content: { parts: [{ text: t.slice(0, 8000) }] }, taskType, outputDimensionality: dim })),
-        }),
-        signal: AbortSignal.timeout(60_000),
+      const body = JSON.stringify({
+        requests: texts.slice(i, i + 100).map((t) => ({ model: `models/${model}`, content: { parts: [{ text: t.slice(0, 8000) }] }, taskType, outputDimensionality: dim })),
       });
+      let res: Response;
+      // Free tier is rate-limited per minute: back off and retry a few times on 429.
+      for (let attempt = 0; ; attempt++) {
+        res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:batchEmbedContents`, {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-goog-api-key": apiKey },
+          body,
+          signal: AbortSignal.timeout(60_000),
+        });
+        if (res.status !== 429 || attempt >= 3) break;
+        await new Promise((r) => setTimeout(r, 5_000 * 2 ** attempt));
+      }
       if (!res.ok) throw new Error(`Gemini embeddings ${res.status}: ${(await res.text()).slice(0, 200)}`);
       const data = (await res.json()) as { embeddings: { values: number[] }[] };
       for (const e of data.embeddings) {
