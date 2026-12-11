@@ -116,5 +116,4 @@ apps/api/src   config · db (schema, hard-delete) · auth · extract · chunk ·
 apps/api/test  api.test.ts (16 tests: privacy, versions, deletion, citations, tables, layout, injection, CSRF, resilience, uploads)
 apps/web/src   app/page.tsx · components/{AuthForm,Documents,Chat}.tsx · lib/api.ts
 samples        documents to try      CLAUDE.md / AI_SETUP.md   AI rules + where the AI was wrong
-DEMO_SCRIPT.md talk track for the demo video
 ```
